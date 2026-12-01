@@ -22,7 +22,7 @@ import {
   membershipFreezes,
 } from '../membership.js';
 import { notifyCompanionRequest, notifyReservation } from '../notify.js';
-import { requestCompanion } from '../companion.js';
+import { requestCompanion, requestToJoin } from '../companion.js';
 import { loadProgress } from '../progress.js';
 
 const router = Router();
@@ -62,11 +62,16 @@ router.get('/slots', async (req, res) => {
     `SELECT s.id, s.starts_at, s.ends_at, s.class_type, s.capacity, s.founders_only,
             (SELECT count(*)::int FROM reservations r WHERE r.slot_id = s.id AND r.status IN ${OCCUPYING}) AS taken,
             (SELECT r.id FROM reservations r WHERE r.slot_id = s.id AND r.user_id = $3 AND r.status = 'booked' LIMIT 1)
-              AS my_reservation_id
+              AS my_reservation_id,
+            (SELECT cr.id FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
+             WHERE r.slot_id = s.id AND cr.companion_id = $3 AND cr.requested_by = 'companion' AND cr.status = 'pending'
+             LIMIT 1) AS my_join_request_id
      FROM class_slots s
      WHERE s.status = 'open' AND (NOT s.founders_only OR $4::bool)
-       AND (s.class_type = 'semi' OR ($5::bool AND NOT EXISTS (
-             SELECT 1 FROM reservations r WHERE r.slot_id = s.id AND r.user_id <> $3 AND r.status IN ${OCCUPYING})))
+       AND (s.class_type = 'semi' OR ($5::bool AND (
+             SELECT count(*) FILTER (WHERE e.id IS NULL) <= 1 AND count(*) FILTER (WHERE e.id IS NOT NULL) = 0
+             FROM reservations r LEFT JOIN evaluations e ON e.reservation_id = r.id
+             WHERE r.slot_id = s.id AND r.user_id <> $3 AND r.status IN ${OCCUPYING})))
        AND s.starts_at >= (coalesce($1::date, ${TODAY}))::timestamp AT TIME ZONE '${TZ}'
        AND s.starts_at < (coalesce($1::date, ${TODAY}) + $2::int)::timestamp AT TIME ZONE '${TZ}'
      ORDER BY s.starts_at, s.class_type`,
@@ -126,7 +131,7 @@ router.get('/me/reservations', async (req, res) => {
             (SELECT count(*)::int FROM reservations o WHERE o.slot_id = r.slot_id AND o.status IN ${OCCUPYING}) AS occupants,
             (SELECT json_build_object('id', cr.id, 'status', cr.status, 'companion_name', c.full_name)
              FROM companion_requests cr JOIN users c ON c.id = cr.companion_id
-             WHERE cr.reservation_id = r.id AND cr.status <> 'cancelled'
+             WHERE cr.reservation_id = r.id AND cr.requested_by = 'host' AND cr.status <> 'cancelled'
              ORDER BY cr.created_at DESC LIMIT 1) AS companion_request
      FROM reservations r JOIN class_slots s ON s.id = r.slot_id
      LEFT JOIN evaluations e ON e.reservation_id = r.id
@@ -143,11 +148,18 @@ router.post('/me/reservations/:id/companion', async (req, res) => {
   res.status(201).json(result);
 });
 
+router.post('/slots/:id/join-request', async (req, res) => {
+  const result = await tx((db) => requestToJoin(db, req.user.id, Number(req.params.id)));
+  notifyCompanionRequest(result.request.id, 'requested');
+  res.status(201).json(result);
+});
+
 router.delete('/me/companion-requests/:id', async (req, res) => {
   const { rows: [row] } = await query(
     `UPDATE companion_requests cr SET status = 'cancelled', resolved_at = now()
      FROM reservations r
-     WHERE cr.id = $1 AND r.id = cr.reservation_id AND r.user_id = $2 AND cr.status = 'pending'
+     WHERE cr.id = $1 AND r.id = cr.reservation_id AND cr.status = 'pending'
+       AND CASE cr.requested_by WHEN 'host' THEN r.user_id = $2 ELSE cr.companion_id = $2 END
      RETURNING cr.id`,
     [Number(req.params.id), req.user.id],
   );

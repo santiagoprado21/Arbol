@@ -96,11 +96,19 @@ function CompanionRequests({ requests, onResolve }) {
         {requests.map((q) => (
           <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
             <div>
-              <p>
-                <Link to={`/admin/clientes/${q.requester_id}`} className="hover:text-seed">{q.requester_name}</Link>
-                <span className="text-bone-dim"> quiere entrenar con </span>
-                <Link to={`/admin/clientes/${q.companion_id}`} className="hover:text-seed">{q.companion_name}</Link>
-              </p>
+              {q.requested_by === 'companion' ? (
+                <p>
+                  <Link to={`/admin/clientes/${q.companion_id}`} className="hover:text-seed">{q.companion_name}</Link>
+                  <span className="text-bone-dim"> pide unirse a la sesión de </span>
+                  <Link to={`/admin/clientes/${q.requester_id}`} className="hover:text-seed">{q.requester_name}</Link>
+                </p>
+              ) : (
+                <p>
+                  <Link to={`/admin/clientes/${q.requester_id}`} className="hover:text-seed">{q.requester_name}</Link>
+                  <span className="text-bone-dim"> quiere entrenar con </span>
+                  <Link to={`/admin/clientes/${q.companion_id}`} className="hover:text-seed">{q.companion_name}</Link>
+                </p>
+              )}
               <p className="text-xs capitalize text-bone-dim">
                 1:1 · {formatDay(dayKey(q.starts_at), { weekday: 'long', day: 'numeric', month: 'short' })} · {formatTime(q.starts_at)}
               </p>
@@ -111,7 +119,10 @@ function CompanionRequests({ requests, onResolve }) {
               </button>
               <button
                 className="btn-ghost btn-sm"
-                onClick={() => window.confirm(`¿Rechazar la solicitud de ${q.requester_name}?`) && onResolve(q, 'reject')}
+                onClick={() =>
+                  window.confirm(`¿Rechazar la solicitud de ${q.requested_by === 'companion' ? q.companion_name : q.requester_name}?`) &&
+                  onResolve(q, 'reject')
+                }
               >
                 Rechazar
               </button>

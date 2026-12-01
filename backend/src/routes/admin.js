@@ -471,7 +471,7 @@ router.post('/reservations', async (req, res) => {
 
 router.get('/companion-requests', async (_req, res) => {
   const { rows } = await query(
-    `SELECT cr.id, cr.created_at, s.starts_at, u.id AS requester_id, u.full_name AS requester_name,
+    `SELECT cr.id, cr.created_at, cr.requested_by, s.starts_at, u.id AS requester_id, u.full_name AS requester_name,
             c.id AS companion_id, c.full_name AS companion_name
      FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
      JOIN class_slots s ON s.id = r.slot_id JOIN users u ON u.id = r.user_id JOIN users c ON c.id = cr.companion_id
@@ -487,6 +487,7 @@ for (const [decision, approve] of [['approve', true], ['reject', false]]) {
     const result = await tx((db) => resolveCompanionRequest(db, id, approve));
     if (result.reservation) notifyReservation(result.reservation.id, 'booked', { byAdmin: true });
     notifyCompanionRequest(id, result.status);
+    for (const other of result.autoRejected || []) notifyCompanionRequest(other, 'rejected');
     res.json({ status: result.status });
   });
 }

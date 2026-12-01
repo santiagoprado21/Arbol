@@ -126,18 +126,18 @@ CREATE TABLE IF NOT EXISTS evaluations (
 );
 CREATE INDEX IF NOT EXISTS evaluations_user_idx ON evaluations(user_id);
 
--- A client asks to bring a registered companion to their 1:1; approving books the companion through the admin flow.
+-- A second person for an occupied 1:1, pending admin approval. requested_by 'host': the client who booked invites
+-- a registered companion; 'companion': a client with a 1:1 plan asks to join. reservation_id is always the host's.
 CREATE TABLE IF NOT EXISTS companion_requests (
   id                       SERIAL PRIMARY KEY,
   reservation_id           INTEGER NOT NULL REFERENCES reservations(id) ON DELETE CASCADE,
   companion_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  requested_by             TEXT NOT NULL DEFAULT 'host' CHECK (requested_by IN ('host', 'companion')),
   status                   TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
   companion_reservation_id INTEGER REFERENCES reservations(id) ON DELETE SET NULL,
   created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
   resolved_at              TIMESTAMPTZ
 );
-CREATE UNIQUE INDEX IF NOT EXISTS companion_requests_pending_unique
-  ON companion_requests(reservation_id) WHERE status = 'pending';
 
 -- Body check-ins recorded by the studio; every metric is optional so each visit logs only what was measured.
 CREATE TABLE IF NOT EXISTS body_measurements (

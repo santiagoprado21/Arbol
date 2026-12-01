@@ -86,7 +86,7 @@ function FreezeRequest({ membership, policy, onDone }) {
   );
 }
 
-function BookingSummary({ slot, title, rows, note, busy, onConfirm, onBack }) {
+function BookingSummary({ slot, title, rows, note, busy, onConfirm, onBack, confirmLabel = 'Sí, reservar' }) {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border-l-4 border-seed bg-ink-850 px-5 py-4">
@@ -113,7 +113,7 @@ function BookingSummary({ slot, title, rows, note, busy, onConfirm, onBack }) {
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         <button className="btn-ghost flex-1" onClick={onBack} disabled={busy}>Volver</button>
         <button className="btn-primary flex-1" onClick={onConfirm} disabled={busy}>
-          {busy ? <Spinner className="h-4 w-4 text-white" /> : 'Sí, reservar'}
+          {busy ? <Spinner className="h-4 w-4 text-white" /> : confirmLabel}
         </button>
       </div>
     </div>
@@ -279,6 +279,7 @@ export default function ClientHome() {
   const [pendingSlot, setPendingSlot] = useState(null);
   const [progress, setProgress] = useState(null);
   const [companionFor, setCompanionFor] = useState(null);
+  const [joinSlot, setJoinSlot] = useState(null);
 
   useEffect(() => {
     api('/me/progress').then(setProgress).catch(() => {});
@@ -570,7 +571,7 @@ export default function ClientHome() {
             </h2>
             <p className="mt-1 text-sm text-bone-muted">
               FLEX · máximo 6 atletas por clase · reserva hasta 1 h 30 min antes
-              {hasPersonalPlan && ' · horarios 1:1 libres para tu plan personalizado'}
+              {hasPersonalPlan && ' · horarios 1:1 libres para tu plan personalizado, o pide cupo en uno ya reservado'}
               {status.founder && ` · como Founder reservas con ${horizon} días de anticipación`}
             </p>
           </div>
@@ -607,6 +608,7 @@ export default function ClientHome() {
               const full = slot.taken >= slot.capacity;
               const mine = Boolean(slot.my_reservation_id);
               const spots = slot.capacity - slot.taken;
+              const joinable = slot.class_type === 'personal' && !mine && slot.taken === 1;
               return (
                 <div
                   key={slot.id}
@@ -616,9 +618,11 @@ export default function ClientHome() {
                     <p className="text-lg font-semibold">{formatTime(slot.starts_at)}</p>
                     <p className="mt-0.5 flex items-center gap-1.5 text-xs text-bone-muted">
                       <Users className="h-3.5 w-3.5" />
-                      {slot.capacity === 1
-                        ? full ? 'Ocupado' : 'Disponible'
-                        : `${spots} de ${slot.capacity} cupos`}
+                      {joinable
+                        ? 'Reservada · puedes pedir cupo'
+                        : slot.capacity === 1
+                          ? full ? 'Ocupado' : 'Disponible'
+                          : `${spots} de ${slot.capacity} cupos`}
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       <Badge tone={slot.class_type === 'personal' ? 'white' : 'gray'}>{CLASS_TYPES[slot.class_type].short}</Badge>
@@ -633,6 +637,26 @@ export default function ClientHome() {
                       onClick={() => cancel(slot.my_reservation_id, slot.id, slot.starts_at)}
                     >
                       Cancelar
+                    </button>
+                  ) : slot.my_join_request_id ? (
+                    <div className="text-right">
+                      <p className="text-xs text-amber-300">Solicitud enviada</p>
+                      <button
+                        className="mt-1 text-xs text-bone-dim underline hover:text-bone"
+                        onClick={() =>
+                          window.confirm('¿Retirar tu solicitud de cupo?') &&
+                          act(async () => {
+                            await api(`/me/companion-requests/${slot.my_join_request_id}`, { method: 'DELETE' });
+                            return 'Retiraste tu solicitud de cupo.';
+                          }, slot.id)
+                        }
+                      >
+                        Retirar
+                      </button>
+                    </div>
+                  ) : joinable ? (
+                    <button className="btn-ghost btn-sm" disabled={closed || busySlot !== null} onClick={() => setJoinSlot(slot)}>
+                      {closed ? 'Cerrada' : 'Solicitar cupo'}
                     </button>
                   ) : (
                     <button
@@ -755,6 +779,28 @@ export default function ClientHome() {
               book(slot);
             }}
             onBack={() => setPendingSlot(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal open={Boolean(joinSlot)} onClose={() => setJoinSlot(null)} title="¿Solicitar cupo en esta sesión?">
+        {joinSlot && (
+          <BookingSummary
+            slot={joinSlot}
+            title={CLASS_TYPES.personal.label}
+            rows={[['Estado', 'Reservada por otra persona'], ['Cupo', 'Entrenarían 2 personas']]}
+            note="El estudio revisará tu solicitud. Si la aprueba, se descuenta 1 sesión de tu plan 1:1 y te llega la confirmación por correo."
+            confirmLabel="Sí, solicitar"
+            busy={false}
+            onConfirm={() => {
+              const slot = joinSlot;
+              setJoinSlot(null);
+              act(async () => {
+                await api(`/slots/${slot.id}/join-request`, { method: 'POST' });
+                return 'Enviamos tu solicitud de cupo. Te avisaremos por correo cuando el estudio la revise.';
+              }, slot.id);
+            }}
+            onBack={() => setJoinSlot(null)}
           />
         )}
       </Modal>

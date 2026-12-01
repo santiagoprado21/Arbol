@@ -145,6 +145,20 @@ const MIGRATIONS = [
       await db.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS goal TEXT`);
     },
   },
+  {
+    id: '2026-11-30-companion-join-requests',
+    run: async (db) => {
+      await db.query(
+        `ALTER TABLE companion_requests ADD COLUMN IF NOT EXISTS requested_by TEXT NOT NULL DEFAULT 'host'
+           CHECK (requested_by IN ('host', 'companion'))`,
+      );
+      await db.query(`DROP INDEX IF EXISTS companion_requests_pending_unique`);
+      await db.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS companion_requests_pending_pair
+           ON companion_requests(reservation_id, companion_id) WHERE status = 'pending'`,
+      );
+    },
+  },
 ];
 
 export async function runMigrations() {

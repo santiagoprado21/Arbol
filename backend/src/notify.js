@@ -202,12 +202,14 @@ export function notifyReservation(reservationId, event, { byAdmin = false } = {}
   })().catch((err) => console.error('[notify] No se pudo enviar el correo:', err.message));
 }
 
-// event: 'requested' goes to the studio; 'approved' | 'rejected' go to the client who asked.
+// event: 'requested' goes to the studio; 'approved' | 'rejected' go to the client who asked. A join request
+// (requested_by 'companion') never names the host, and its approval is covered by the regular booking email.
 export function notifyCompanionRequest(requestId, event) {
   if (!SMTP_HOST) return;
   (async () => {
     const { rows: [q] } = await query(
-      `SELECT s.starts_at, u.full_name, u.email, u.phone, c.full_name AS companion_name
+      `SELECT cr.requested_by, s.starts_at, u.full_name, u.email, u.phone,
+              c.full_name AS companion_name, c.email AS companion_email, c.phone AS companion_phone
        FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
        JOIN class_slots s ON s.id = r.slot_id JOIN users u ON u.id = r.user_id JOIN users c ON c.id = cr.companion_id
        WHERE cr.id = $1`,
@@ -217,7 +219,32 @@ export function notifyCompanionRequest(requestId, event) {
     const day = capitalize(fmt(q.starts_at, { weekday: 'long', day: 'numeric', month: 'long' }));
     const time = fmt(q.starts_at, { hour: 'numeric', minute: '2-digit' });
     const at = `${day}, ${time}`;
-    const details = [['Sesión', 'Sesión 1:1'], ['Fecha', day], ['Hora', time], ['Acompañante', q.companion_name]];
+    const session = [['Sesión', 'Sesión 1:1'], ['Fecha', day], ['Hora', time]];
+    const details = [...session, ['Acompañante', q.companion_name]];
+
+    if (q.requested_by === 'companion') {
+      if (event === 'requested') {
+        await send(studioEmails, `Solicitud de cupo: ${q.companion_name} · ${at}`, {
+          preheader: `${q.companion_name} quiere unirse a la sesión 1:1 de ${q.full_name}.`,
+          eyebrow: 'Solicitud de cupo',
+          title: q.companion_name,
+          intro: `Pidió unirse a la sesión 1:1 de ${q.full_name}. Apruébala o recházala desde la agenda.`,
+          details: [['Contacto', [q.companion_email, q.companion_phone].filter(Boolean).join(' · ')], ...session, ['Reservada por', q.full_name]],
+          note: 'Al aprobarla se le descuenta una sesión de su plan 1:1.',
+          cta: appUrl ? { label: 'Revisar solicitud', href: `${appUrl}/admin/agenda` } : null,
+        });
+      } else if (event === 'rejected') {
+        await send(q.companion_email, `Solicitud de cupo no aprobada · ${at}`, {
+          preheader: 'Tu solicitud de cupo no fue aprobada.',
+          eyebrow: 'Solicitud de cupo',
+          title: `Hola, ${q.companion_name.split(' ')[0]}`,
+          intro: 'Esta vez no pudimos sumarte a esa sesión 1:1. Puedes reservar otro horario libre desde la app.',
+          details: session,
+          cta: appUrl ? { label: 'Ver horarios', href: `${appUrl}/app` } : null,
+        });
+      }
+      return;
+    }
 
     if (event === 'requested') {
       await send(studioEmails, `Solicitud de cupo extra: ${q.full_name} · ${at}`, {
