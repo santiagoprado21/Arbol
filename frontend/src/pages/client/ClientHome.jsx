@@ -12,6 +12,7 @@ import {
   CLASS_TYPES,
   EVALUATION_LABEL,
   EVALUATION_PRICE,
+  FLEX_EXTRA_SPOTS,
   RESERVATION_STATUS,
   addDays,
   dayKey,
@@ -312,6 +313,7 @@ export default function ClientHome() {
   const sessionPlans = (memberships || []).filter((m) => m.class_type !== 'membership');
   const founderMembership = (memberships || []).find((m) => m.class_type === 'membership');
   const hasPersonalPlan = sessionPlans.some((m) => m.class_type === 'personal');
+  const hasFlexPlanOn = (day) => sessionPlans.some((m) => m.class_type === 'semi' && m.start_date <= day && m.end_date >= day);
   const personalLink = whatsappLink(`Hola, soy ${user.full_name} y quiero agendar mi sesión personalizada 1:1`);
   const upcoming = reservations
     .filter((r) => r.status === 'booked' && new Date(r.starts_at) > new Date())
@@ -607,8 +609,13 @@ export default function ClientHome() {
               const closed = minutesLeft < BOOKING_CUTOFF_MINUTES;
               const full = slot.taken >= slot.capacity;
               const mine = Boolean(slot.my_reservation_id);
-              const spots = slot.capacity - slot.taken;
+              const spots = Math.max(0, slot.capacity - slot.taken);
               const joinable = slot.class_type === 'personal' && !mine && slot.taken === 1;
+              const extraable =
+                slot.class_type === 'semi' && !mine && full && slot.taken < slot.capacity + FLEX_EXTRA_SPOTS && hasFlexPlanOn(dayKey(slot.starts_at));
+              const pendingRequest = slot.my_join_request_id
+                ? `/me/companion-requests/${slot.my_join_request_id}`
+                : slot.my_spot_request_id && `/me/spot-requests/${slot.my_spot_request_id}`;
               return (
                 <div
                   key={slot.id}
@@ -620,7 +627,9 @@ export default function ClientHome() {
                       <Users className="h-3.5 w-3.5" />
                       {joinable
                         ? 'Reservada · puedes pedir cupo'
-                        : slot.capacity === 1
+                        : extraable
+                          ? 'Llena · puedes pedir cupo extra'
+                          : slot.capacity === 1
                           ? full ? 'Ocupado' : 'Disponible'
                           : `${spots} de ${slot.capacity} cupos`}
                     </p>
@@ -638,7 +647,7 @@ export default function ClientHome() {
                     >
                       Cancelar
                     </button>
-                  ) : slot.my_join_request_id ? (
+                  ) : pendingRequest ? (
                     <div className="text-right">
                       <p className="text-xs text-amber-300">Solicitud enviada</p>
                       <button
@@ -646,7 +655,7 @@ export default function ClientHome() {
                         onClick={() =>
                           window.confirm('¿Retirar tu solicitud de cupo?') &&
                           act(async () => {
-                            await api(`/me/companion-requests/${slot.my_join_request_id}`, { method: 'DELETE' });
+                            await api(pendingRequest, { method: 'DELETE' });
                             return 'Retiraste tu solicitud de cupo.';
                           }, slot.id)
                         }
@@ -654,7 +663,7 @@ export default function ClientHome() {
                         Retirar
                       </button>
                     </div>
-                  ) : joinable ? (
+                  ) : joinable || extraable ? (
                     <button className="btn-ghost btn-sm" disabled={closed || busySlot !== null} onClick={() => setJoinSlot(slot)}>
                       {closed ? 'Cerrada' : 'Solicitar cupo'}
                     </button>
@@ -787,16 +796,22 @@ export default function ClientHome() {
         {joinSlot && (
           <BookingSummary
             slot={joinSlot}
-            title={CLASS_TYPES.personal.label}
-            rows={[['Estado', 'Reservada por otra persona'], ['Cupo', 'Entrenarían 2 personas']]}
-            note="El estudio revisará tu solicitud. Si la aprueba, se descuenta 1 sesión de tu plan 1:1 y te llega la confirmación por correo."
+            title={CLASS_TYPES[joinSlot.class_type].label}
+            rows={
+              joinSlot.class_type === 'personal'
+                ? [['Estado', 'Reservada por otra persona'], ['Cupo', 'Entrenarían 2 personas']]
+                : [['Estado', `Llena · ${joinSlot.taken} de ${joinSlot.capacity} cupos`], ['Cupo', 'Entrarías como cupo extra']]
+            }
+            note={`El estudio revisará tu solicitud. Si la aprueba, se descuenta 1 sesión de tu plan ${
+              joinSlot.class_type === 'personal' ? '1:1' : 'FLEX'
+            } y te llega la confirmación por correo.`}
             confirmLabel="Sí, solicitar"
             busy={false}
             onConfirm={() => {
               const slot = joinSlot;
               setJoinSlot(null);
               act(async () => {
-                await api(`/slots/${slot.id}/join-request`, { method: 'POST' });
+                await api(`/slots/${slot.id}/${slot.class_type === 'personal' ? 'join-request' : 'spot-request'}`, { method: 'POST' });
                 return 'Enviamos tu solicitud de cupo. Te avisaremos por correo cuando el estudio la revise.';
               }, slot.id);
             }}

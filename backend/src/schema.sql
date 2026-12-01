@@ -139,6 +139,18 @@ CREATE TABLE IF NOT EXISTS companion_requests (
   resolved_at              TIMESTAMPTZ
 );
 
+-- A client with a FLEX plan asks for an extra spot in a full FLEX class; approving books them above the regular cap.
+CREATE TABLE IF NOT EXISTS spot_requests (
+  id             SERIAL PRIMARY KEY,
+  slot_id        INTEGER NOT NULL REFERENCES class_slots(id) ON DELETE CASCADE,
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status         TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+  reservation_id INTEGER REFERENCES reservations(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS spot_requests_pending_unique ON spot_requests(slot_id, user_id) WHERE status = 'pending';
+
 -- Body check-ins recorded by the studio; every metric is optional so each visit logs only what was measured.
 CREATE TABLE IF NOT EXISTS body_measurements (
   id           SERIAL PRIMARY KEY,

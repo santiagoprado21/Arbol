@@ -59,6 +59,8 @@ export const EVALUATION_PRICE = 50000;
 export const BOOKING_CUTOFF_MINUTES = 90;
 // Display only; enforced by the API (PERSONAL_MAX_WITH_COMPANION in backend/src/booking.js).
 export const PERSONAL_MAX_WITH_COMPANION = 2;
+// Display only; enforced by the API (FLEX_EXTRA_SPOTS in backend/src/booking.js).
+export const FLEX_EXTRA_SPOTS = 1;
 
 export const RESERVATION_STATUS = {
   booked: { label: 'Reservada', tone: 'blue' },

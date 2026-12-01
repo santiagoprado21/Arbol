@@ -10,7 +10,8 @@ import {
   quotePlan,
   removeFreeze,
 } from '../membership.js';
-import { notifyCompanionRequest, notifyReservation } from '../notify.js';
+import { notifyCompanionRequest, notifyReservation, notifySpotRequest } from '../notify.js';
+import { resolveSpotRequest } from '../spots.js';
 import { resolveCompanionRequest } from '../companion.js';
 import { loadProgress, parseMeasurement, parseStrength } from '../progress.js';
 
@@ -481,7 +482,27 @@ router.get('/companion-requests', async (_req, res) => {
   res.json({ requests: rows });
 });
 
+router.get('/spot-requests', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT sr.id, sr.created_at, s.starts_at, u.id AS user_id, u.full_name,
+            (SELECT count(*)::int FROM reservations r WHERE r.slot_id = s.id AND r.status IN ${OCCUPYING}) AS taken
+     FROM spot_requests sr JOIN class_slots s ON s.id = sr.slot_id JOIN users u ON u.id = sr.user_id
+     WHERE sr.status = 'pending' AND s.status = 'open' AND s.starts_at > now()
+     ORDER BY s.starts_at`,
+  );
+  res.json({ requests: rows });
+});
+
 for (const [decision, approve] of [['approve', true], ['reject', false]]) {
+  router.post(`/spot-requests/:id/${decision}`, async (req, res) => {
+    const id = Number(req.params.id);
+    const result = await tx((db) => resolveSpotRequest(db, id, approve));
+    if (result.reservation) notifyReservation(result.reservation.id, 'booked', { byAdmin: true });
+    notifySpotRequest(id, result.status);
+    for (const other of result.autoRejected || []) notifySpotRequest(other, 'rejected');
+    res.json({ status: result.status });
+  });
+
   router.post(`/companion-requests/:id/${decision}`, async (req, res) => {
     const id = Number(req.params.id);
     const result = await tx((db) => resolveCompanionRequest(db, id, approve));

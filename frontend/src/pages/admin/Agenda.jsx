@@ -89,14 +89,19 @@ function CompanionRequests({ requests, onResolve }) {
   return (
     <section className="card mb-6 border-amber-500/30">
       <p className="flex items-center gap-2 border-b border-ink-700 px-5 py-3 text-sm font-medium">
-        <UserPlus className="h-4 w-4 text-amber-300" /> Solicitudes de cupo extra
+        <UserPlus className="h-4 w-4 text-amber-300" /> Solicitudes de cupo
         <Badge tone="amber">{requests.length}</Badge>
       </p>
       <div className="divide-y divide-ink-700">
         {requests.map((q) => (
-          <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+          <div key={q.key} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
             <div>
-              {q.requested_by === 'companion' ? (
+              {q.kind === 'flex' ? (
+                <p>
+                  <Link to={`/admin/clientes/${q.user_id}`} className="hover:text-seed">{q.full_name}</Link>
+                  <span className="text-bone-dim"> pide un cupo extra (clase llena con {q.taken})</span>
+                </p>
+              ) : q.requested_by === 'companion' ? (
                 <p>
                   <Link to={`/admin/clientes/${q.companion_id}`} className="hover:text-seed">{q.companion_name}</Link>
                   <span className="text-bone-dim"> pide unirse a la sesión de </span>
@@ -110,7 +115,8 @@ function CompanionRequests({ requests, onResolve }) {
                 </p>
               )}
               <p className="text-xs capitalize text-bone-dim">
-                1:1 · {formatDay(dayKey(q.starts_at), { weekday: 'long', day: 'numeric', month: 'short' })} · {formatTime(q.starts_at)}
+                {q.kind === 'flex' ? 'FLEX' : '1:1'} · {formatDay(dayKey(q.starts_at), { weekday: 'long', day: 'numeric', month: 'short' })} ·{' '}
+                {formatTime(q.starts_at)}
               </p>
             </div>
             <div className="flex gap-2">
@@ -119,10 +125,7 @@ function CompanionRequests({ requests, onResolve }) {
               </button>
               <button
                 className="btn-ghost btn-sm"
-                onClick={() =>
-                  window.confirm(`¿Rechazar la solicitud de ${q.requested_by === 'companion' ? q.companion_name : q.requester_name}?`) &&
-                  onResolve(q, 'reject')
-                }
+                onClick={() => window.confirm(`¿Rechazar la solicitud de ${q.who}?`) && onResolve(q, 'reject')}
               >
                 Rechazar
               </button>
@@ -142,9 +145,23 @@ export default function Agenda() {
   const [adding, setAdding] = useState(null);
 
   const load = useCallback(async () => {
-    const [d, q] = await Promise.all([api(`/admin/agenda?date=${date}`), api('/admin/companion-requests')]);
+    const [d, c, s] = await Promise.all([
+      api(`/admin/agenda?date=${date}`),
+      api('/admin/companion-requests'),
+      api('/admin/spot-requests'),
+    ]);
     setSlots(d.slots);
-    setRequests(q.requests);
+    setRequests(
+      [
+        ...c.requests.map((q) => ({
+          ...q,
+          key: `c${q.id}`,
+          path: `/admin/companion-requests/${q.id}`,
+          who: q.requested_by === 'companion' ? q.companion_name : q.requester_name,
+        })),
+        ...s.requests.map((q) => ({ ...q, kind: 'flex', key: `s${q.id}`, path: `/admin/spot-requests/${q.id}`, who: q.full_name })),
+      ].sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)),
+    );
   }, [date]);
 
   useEffect(() => {
@@ -190,7 +207,7 @@ export default function Agenda() {
       <ErrorNote>{error}</ErrorNote>
       <CompanionRequests
         requests={requests}
-        onResolve={(q, decision) => run(() => api(`/admin/companion-requests/${q.id}/${decision}`, { method: 'POST' }))}
+        onResolve={(q, decision) => run(() => api(`${q.path}/${decision}`, { method: 'POST' }))}
       />
 
       {!slots ? (

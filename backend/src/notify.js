@@ -273,6 +273,46 @@ export function notifyCompanionRequest(requestId, event) {
   })().catch((err) => console.error('[notify] No se pudo enviar el correo:', err.message));
 }
 
+// event: 'requested' goes to the studio; 'rejected' to the client. Approval is covered by the regular booking email.
+export function notifySpotRequest(requestId, event) {
+  if (!SMTP_HOST || event === 'approved') return;
+  (async () => {
+    const { rows: [q] } = await query(
+      `SELECT s.starts_at, u.full_name, u.email, u.phone,
+              (SELECT count(*)::int FROM reservations r WHERE r.slot_id = s.id AND r.status IN ('booked','attended','no_show')) AS taken
+       FROM spot_requests sr JOIN class_slots s ON s.id = sr.slot_id JOIN users u ON u.id = sr.user_id
+       WHERE sr.id = $1`,
+      [requestId],
+    );
+    if (!q) return;
+    const day = capitalize(fmt(q.starts_at, { weekday: 'long', day: 'numeric', month: 'long' }));
+    const time = fmt(q.starts_at, { hour: 'numeric', minute: '2-digit' });
+    const at = `${day}, ${time}`;
+    const session = [['Sesión', 'Clase FLEX'], ['Fecha', day], ['Hora', time]];
+
+    if (event === 'requested') {
+      await send(studioEmails, `Solicitud de cupo FLEX: ${q.full_name} · ${at}`, {
+        preheader: `${q.full_name} pide un cupo extra en una clase FLEX llena.`,
+        eyebrow: 'Solicitud de cupo FLEX',
+        title: q.full_name,
+        intro: `Pidió un cupo extra en una clase FLEX que ya tiene ${q.taken} personas. Apruébala o recházala desde la agenda.`,
+        details: [['Contacto', [q.email, q.phone].filter(Boolean).join(' · ')], ...session],
+        note: 'Al aprobarla entra como cupo extra y se le descuenta una sesión de su plan FLEX.',
+        cta: appUrl ? { label: 'Revisar solicitud', href: `${appUrl}/admin/agenda` } : null,
+      });
+    } else {
+      await send(q.email, `Solicitud de cupo no aprobada · ${at}`, {
+        preheader: 'Tu solicitud de cupo no fue aprobada.',
+        eyebrow: 'Solicitud de cupo',
+        title: `Hola, ${q.full_name.split(' ')[0]}`,
+        intro: 'Esta vez no pudimos sumarte a esa clase FLEX. Puedes reservar otro horario desde la app.',
+        details: session,
+        cta: appUrl ? { label: 'Ver horarios', href: `${appUrl}/app` } : null,
+      });
+    }
+  })().catch((err) => console.error('[notify] No se pudo enviar el correo:', err.message));
+}
+
 // Days before end_date to warn about; session plans are also warned when 1 or 0 sessions remain.
 const EXPIRY_NOTICE_DAYS = 5;
 const ANNUAL_EXPIRY_NOTICE_DAYS = 15;

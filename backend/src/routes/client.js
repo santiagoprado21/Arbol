@@ -21,7 +21,8 @@ import {
   memberStatus,
   membershipFreezes,
 } from '../membership.js';
-import { notifyCompanionRequest, notifyReservation } from '../notify.js';
+import { notifyCompanionRequest, notifyReservation, notifySpotRequest } from '../notify.js';
+import { requestSpot } from '../spots.js';
 import { requestCompanion, requestToJoin } from '../companion.js';
 import { loadProgress } from '../progress.js';
 
@@ -65,7 +66,9 @@ router.get('/slots', async (req, res) => {
               AS my_reservation_id,
             (SELECT cr.id FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
              WHERE r.slot_id = s.id AND cr.companion_id = $3 AND cr.requested_by = 'companion' AND cr.status = 'pending'
-             LIMIT 1) AS my_join_request_id
+             LIMIT 1) AS my_join_request_id,
+            (SELECT sr.id FROM spot_requests sr WHERE sr.slot_id = s.id AND sr.user_id = $3 AND sr.status = 'pending'
+             LIMIT 1) AS my_spot_request_id
      FROM class_slots s
      WHERE s.status = 'open' AND (NOT s.founders_only OR $4::bool)
        AND (s.class_type = 'semi' OR ($5::bool AND (
@@ -152,6 +155,22 @@ router.post('/slots/:id/join-request', async (req, res) => {
   const result = await tx((db) => requestToJoin(db, req.user.id, Number(req.params.id)));
   notifyCompanionRequest(result.request.id, 'requested');
   res.status(201).json(result);
+});
+
+router.post('/slots/:id/spot-request', async (req, res) => {
+  const result = await tx((db) => requestSpot(db, req.user.id, Number(req.params.id)));
+  notifySpotRequest(result.request.id, 'requested');
+  res.status(201).json(result);
+});
+
+router.delete('/me/spot-requests/:id', async (req, res) => {
+  const { rows: [row] } = await query(
+    `UPDATE spot_requests SET status = 'cancelled', resolved_at = now()
+     WHERE id = $1 AND user_id = $2 AND status = 'pending' RETURNING id`,
+    [Number(req.params.id), req.user.id],
+  );
+  if (!row) throw new HttpError(404, 'Solicitud no encontrada');
+  res.json({ ok: true });
 });
 
 router.delete('/me/companion-requests/:id', async (req, res) => {

@@ -9,6 +9,10 @@ export const SLOT_GENERATION_DAYS = 21;
 export const FLEX_MAX_CAPACITY = 6;
 // Only the admin can add a companion to an occupied 1:1; the companion pays with a session from any of their plans.
 export const PERSONAL_MAX_WITH_COMPANION = 2;
+// Spots the admin can grant above a full FLEX class, only by approving a spot request.
+export const FLEX_EXTRA_SPOTS = 1;
+export const flexCapacity = (slot, { extraSpot = false } = {}) =>
+  Math.min(slot.capacity, FLEX_MAX_CAPACITY) + (extraSpot ? FLEX_EXTRA_SPOTS : 0);
 
 // Statuses that consume a session from the client's plan.
 export const CONSUMING = `('booked','attended','no_show','late_cancel')`;
@@ -73,14 +77,14 @@ async function lockBookableSlot(db, userId, slotId, { asAdmin }) {
   return { slot, taken, status };
 }
 
-export async function createReservation(db, userId, slotId, { asAdmin = false } = {}) {
+export async function createReservation(db, userId, slotId, { asAdmin = false, extraSpot = false } = {}) {
   const { slot, taken, status } = await lockBookableSlot(db, userId, slotId, { asAdmin });
   if (slot.founders_only && !status.founder && !asAdmin) {
     throw new HttpError(403, 'Este horario es exclusivo para Founders');
   }
   const companion = asAdmin && slot.class_type === 'personal' && taken > 0;
   const capacity = slot.class_type === 'semi'
-    ? Math.min(slot.capacity, FLEX_MAX_CAPACITY)
+    ? flexCapacity(slot, { extraSpot: asAdmin && extraSpot })
     : companion ? Math.max(slot.capacity, PERSONAL_MAX_WITH_COMPANION) : slot.capacity;
   if (taken >= capacity) {
     throw new HttpError(409, companion ? `Una clase 1:1 admite máximo ${capacity} personas` : 'Este horario ya está lleno');
