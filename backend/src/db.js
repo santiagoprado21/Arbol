@@ -16,7 +16,7 @@ async function initPostgres(url) {
   pg.types.setTypeParser(DATE_OID, keepDateAsText);
   const useSsl = process.env.DATABASE_SSL
     ? process.env.DATABASE_SSL === 'true'
-    : url.includes('.render.com');
+    : /\.render\.com|\.neon\.tech/.test(url);
   const pool = new pg.Pool({
     connectionString: url,
     ssl: useSsl ? { rejectUnauthorized: false } : false,
