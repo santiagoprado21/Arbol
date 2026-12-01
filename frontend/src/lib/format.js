@@ -57,6 +57,8 @@ export const EVALUATION_LABEL = 'Valoración biomecánica y prueba';
 export const EVALUATION_PRICE = 50000;
 // Display only; enforced by the API (BOOKING_CUTOFF_MINUTES in backend/src/booking.js).
 export const BOOKING_CUTOFF_MINUTES = 90;
+// Display only; enforced by the API (PERSONAL_MAX_WITH_COMPANION in backend/src/booking.js).
+export const PERSONAL_MAX_WITH_COMPANION = 2;
 
 export const RESERVATION_STATUS = {
   booked: { label: 'Reservada', tone: 'blue' },

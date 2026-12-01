@@ -9,6 +9,7 @@ import {
   CLIENT_TYPES,
   EVALUATION_LABEL,
   EVALUATION_PRICE,
+  PERSONAL_MAX_WITH_COMPANION,
   RESERVATION_STATUS,
   addDays,
   formatDay,
@@ -23,10 +24,12 @@ function AddAttendee({ slot, onDone }) {
   const [evaluation, setEvaluation] = useState(false);
   const [error, setError] = useState('');
   const canEvaluate = slot.class_type === 'personal' && slot.attendees.length === 0;
+  const companionOf = slot.class_type === 'personal' ? slot.attendees.find((a) => a.status !== 'late_cancel') : null;
 
   useEffect(() => {
-    api('/admin/clients').then((d) => setClients(d.clients.filter((c) => c.status === 'active')));
-  }, []);
+    const inSlot = new Set(slot.attendees.map((a) => a.user_id));
+    api('/admin/clients').then((d) => setClients(d.clients.filter((c) => c.status === 'active' && !inSlot.has(c.id))));
+  }, [slot]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -45,6 +48,12 @@ function AddAttendee({ slot, onDone }) {
       <p className="text-sm text-bone-muted">
         {CLASS_TYPES[slot.class_type].label} · {formatTime(slot.starts_at)}
       </p>
+      {companionOf && (
+        <p className="rounded-xl bg-ink-850 px-4 py-3 text-xs text-bone-muted">
+          Acompañará a {companionOf.full_name}. Debe tener cuenta y un plan 1:1 o FLEX vigente: se le descuenta una sesión
+          (primero del plan 1:1 si lo tiene).
+        </p>
+      )}
       <Field label="Cliente">
         <select required className="input" value={userId} onChange={(e) => setUserId(e.target.value)}>
           <option value="">Selecciona…</option>
@@ -67,7 +76,9 @@ function AddAttendee({ slot, onDone }) {
         </label>
       )}
       <ErrorNote>{error}</ErrorNote>
-      <button className="btn-primary w-full">{evaluation ? 'Agendar valoración' : 'Agregar a la clase'}</button>
+      <button className="btn-primary w-full">
+        {evaluation ? 'Agendar valoración' : companionOf ? 'Agregar persona' : 'Agregar a la clase'}
+      </button>
     </form>
   );
 }
@@ -137,6 +148,8 @@ export default function Agenda() {
             const active = slot.attendees.filter((a) => a.status !== 'late_cancel');
             const cancelled = slot.status === 'cancelled';
             const past = new Date(slot.starts_at) < new Date();
+            const companion = slot.class_type === 'personal' && active.length > 0;
+            const capacity = companion ? Math.max(slot.capacity, PERSONAL_MAX_WITH_COMPANION) : slot.capacity;
             return (
               <div key={slot.id} className={`card flex flex-col p-5 ${cancelled ? 'opacity-50' : ''}`}>
                 <div className="flex items-start justify-between">
@@ -148,8 +161,8 @@ export default function Agenda() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <Badge tone={active.length >= slot.capacity ? 'red' : 'gray'}>
-                      {active.length}/{slot.capacity}
+                    <Badge tone={active.length >= capacity ? 'red' : 'gray'}>
+                      {active.length}/{capacity}
                     </Badge>
                     {cancelled && <p className="mt-1 text-xs text-red-400">Cancelada</p>}
                   </div>
@@ -204,9 +217,9 @@ export default function Agenda() {
                 </div>
 
                 <div className="mt-4 flex gap-2 border-t border-ink-700 pt-4">
-                  {!cancelled && active.length < slot.capacity && (
+                  {!cancelled && active.length < capacity && (
                     <button className="btn-ghost btn-sm flex-1" onClick={() => setAdding(slot)}>
-                      <UserPlus className="h-3.5 w-3.5" /> Agregar
+                      <UserPlus className="h-3.5 w-3.5" /> {companion ? 'Agregar persona' : 'Agregar'}
                     </button>
                   )}
                   <button

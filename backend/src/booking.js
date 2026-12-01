@@ -7,6 +7,8 @@ export const LATE_CANCEL_HOURS = 12;
 export const BOOKING_CUTOFF_MINUTES = 90;
 export const SLOT_GENERATION_DAYS = 21;
 export const FLEX_MAX_CAPACITY = 6;
+// Only the admin can add a companion to an occupied 1:1; the companion pays with a session from any of their plans.
+export const PERSONAL_MAX_WITH_COMPANION = 2;
 
 // Statuses that consume a session from the client's plan.
 export const CONSUMING = `('booked','attended','no_show','late_cancel')`;
@@ -76,8 +78,14 @@ export async function createReservation(db, userId, slotId, { asAdmin = false } 
   if (slot.founders_only && !status.founder && !asAdmin) {
     throw new HttpError(403, 'Este horario es exclusivo para Founders');
   }
-  const capacity = slot.class_type === 'semi' ? Math.min(slot.capacity, FLEX_MAX_CAPACITY) : slot.capacity;
-  if (taken >= capacity) throw new HttpError(409, 'Este horario ya está lleno');
+  const companion = asAdmin && slot.class_type === 'personal' && taken > 0;
+  const capacity = slot.class_type === 'semi'
+    ? Math.min(slot.capacity, FLEX_MAX_CAPACITY)
+    : companion ? Math.max(slot.capacity, PERSONAL_MAX_WITH_COMPANION) : slot.capacity;
+  if (taken >= capacity) {
+    throw new HttpError(409, companion ? `Una clase 1:1 admite máximo ${capacity} personas` : 'Este horario ya está lleno');
+  }
+  const planTypes = companion ? ['personal', 'semi'] : [slot.class_type];
 
   const { rows: memberships } = await db.query(
     `SELECT m.id, m.sessions_total,
@@ -86,14 +94,16 @@ export async function createReservation(db, userId, slotId, { asAdmin = false } 
             EXISTS (SELECT 1 FROM membership_freezes f WHERE f.membership_id = m.id
                     AND ($3::timestamptz AT TIME ZONE '${TZ}')::date BETWEEN f.start_date AND f.end_date) AS frozen
      FROM memberships m JOIN plans p ON p.id = m.plan_id
-     WHERE m.user_id = $1 AND p.class_type = $2
+     WHERE m.user_id = $1 AND p.class_type = ANY($2::text[])
        AND ($3::timestamptz AT TIME ZONE '${TZ}')::date BETWEEN m.start_date AND m.end_date
-     ORDER BY m.end_date
+     ORDER BY p.class_type = $4 DESC, m.end_date
      FOR UPDATE OF m`,
-    [userId, slot.class_type, slot.starts_at],
+    [userId, planTypes, slot.starts_at, slot.class_type],
   );
   if (memberships.length === 0) {
-    throw new HttpError(402, 'No tienes un plan activo para este tipo de clase en esa fecha');
+    throw new HttpError(402, companion
+      ? 'Esta persona no tiene un plan 1:1 o FLEX vigente en esa fecha'
+      : 'No tienes un plan activo para este tipo de clase en esa fecha');
   }
   const usable = memberships.filter((m) => !m.frozen);
   if (usable.length === 0) throw new HttpError(403, 'Tu plan está congelado en esa fecha');
