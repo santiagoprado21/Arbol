@@ -10,7 +10,8 @@ import {
   quotePlan,
   removeFreeze,
 } from '../membership.js';
-import { notifyReservation } from '../notify.js';
+import { notifyCompanionRequest, notifyReservation } from '../notify.js';
+import { resolveCompanionRequest } from '../companion.js';
 import { loadProgress, parseMeasurement, parseStrength } from '../progress.js';
 
 const router = Router();
@@ -467,6 +468,28 @@ router.post('/reservations', async (req, res) => {
   notifyReservation(reservation.id, 'booked', { byAdmin: true });
   res.status(201).json({ reservation });
 });
+
+router.get('/companion-requests', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT cr.id, cr.created_at, s.starts_at, u.id AS requester_id, u.full_name AS requester_name,
+            c.id AS companion_id, c.full_name AS companion_name
+     FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
+     JOIN class_slots s ON s.id = r.slot_id JOIN users u ON u.id = r.user_id JOIN users c ON c.id = cr.companion_id
+     WHERE cr.status = 'pending' AND r.status = 'booked' AND s.starts_at > now()
+     ORDER BY s.starts_at`,
+  );
+  res.json({ requests: rows });
+});
+
+for (const [decision, approve] of [['approve', true], ['reject', false]]) {
+  router.post(`/companion-requests/:id/${decision}`, async (req, res) => {
+    const id = Number(req.params.id);
+    const result = await tx((db) => resolveCompanionRequest(db, id, approve));
+    if (result.reservation) notifyReservation(result.reservation.id, 'booked', { byAdmin: true });
+    notifyCompanionRequest(id, result.status);
+    res.json({ status: result.status });
+  });
+}
 
 router.patch('/reservations/:id', async (req, res) => {
   const status = req.body?.status;

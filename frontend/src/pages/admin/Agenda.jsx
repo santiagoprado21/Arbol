@@ -12,6 +12,7 @@ import {
   PERSONAL_MAX_WITH_COMPANION,
   RESERVATION_STATUS,
   addDays,
+  dayKey,
   formatDay,
   formatMoney,
   formatTime,
@@ -83,15 +84,56 @@ function AddAttendee({ slot, onDone }) {
   );
 }
 
+function CompanionRequests({ requests, onResolve }) {
+  if (requests.length === 0) return null;
+  return (
+    <section className="card mb-6 border-amber-500/30">
+      <p className="flex items-center gap-2 border-b border-ink-700 px-5 py-3 text-sm font-medium">
+        <UserPlus className="h-4 w-4 text-amber-300" /> Solicitudes de cupo extra
+        <Badge tone="amber">{requests.length}</Badge>
+      </p>
+      <div className="divide-y divide-ink-700">
+        {requests.map((q) => (
+          <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+            <div>
+              <p>
+                <Link to={`/admin/clientes/${q.requester_id}`} className="hover:text-seed">{q.requester_name}</Link>
+                <span className="text-bone-dim"> quiere entrenar con </span>
+                <Link to={`/admin/clientes/${q.companion_id}`} className="hover:text-seed">{q.companion_name}</Link>
+              </p>
+              <p className="text-xs capitalize text-bone-dim">
+                1:1 · {formatDay(dayKey(q.starts_at), { weekday: 'long', day: 'numeric', month: 'short' })} · {formatTime(q.starts_at)}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button className="btn-primary btn-sm" onClick={() => onResolve(q, 'approve')}>
+                <Check className="h-3.5 w-3.5" /> Aprobar
+              </button>
+              <button
+                className="btn-ghost btn-sm"
+                onClick={() => window.confirm(`¿Rechazar la solicitud de ${q.requester_name}?`) && onResolve(q, 'reject')}
+              >
+                Rechazar
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function Agenda() {
   const [date, setDate] = useState(todayKey());
   const [slots, setSlots] = useState(null);
+  const [requests, setRequests] = useState([]);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(null);
 
   const load = useCallback(async () => {
-    const d = await api(`/admin/agenda?date=${date}`);
+    const [d, q] = await Promise.all([api(`/admin/agenda?date=${date}`), api('/admin/companion-requests')]);
     setSlots(d.slots);
+    setRequests(q.requests);
   }, [date]);
 
   useEffect(() => {
@@ -135,6 +177,10 @@ export default function Agenda() {
 
       <p className="mb-5 text-sm capitalize text-bone-muted">{formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <ErrorNote>{error}</ErrorNote>
+      <CompanionRequests
+        requests={requests}
+        onResolve={(q, decision) => run(() => api(`/admin/companion-requests/${q.id}/${decision}`, { method: 'POST' }))}
+      />
 
       {!slots ? (
         <PageLoader />

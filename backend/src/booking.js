@@ -158,6 +158,10 @@ export async function cancelReservation(db, reservationId, { userId, asAdmin = f
 
   const status = asAdmin || hoursLeft >= LATE_CANCEL_HOURS ? 'cancelled' : 'late_cancel';
   await db.query(`UPDATE reservations SET status = $2, cancelled_at = now() WHERE id = $1`, [r.id, status]);
+  await db.query(
+    `UPDATE companion_requests SET status = 'cancelled', resolved_at = now() WHERE reservation_id = $1 AND status = 'pending'`,
+    [r.id],
+  );
   const messages = r.is_evaluation
     ? {
         cancelled: 'Valoración cancelada.',

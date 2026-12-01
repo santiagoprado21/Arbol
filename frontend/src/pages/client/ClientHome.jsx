@@ -200,6 +200,68 @@ function EvaluationPicker({ onBook }) {
   );
 }
 
+function CompanionStatus({ reservation: r, onRequest, onWithdraw }) {
+  if (r.class_type !== 'personal' || r.is_evaluation) return null;
+  const req = r.companion_request;
+  if (req?.status === 'pending') {
+    return (
+      <p className="mt-1 text-xs text-amber-300">
+        Cupo extra pendiente · {req.companion_name}{' '}
+        <button className="text-bone-dim underline hover:text-bone" onClick={() => onWithdraw(req.id)}>Retirar</button>
+      </p>
+    );
+  }
+  if (r.occupants > 1) {
+    return <p className="mt-1 text-xs text-emerald-300">{req?.status === 'approved' ? `Con ${req.companion_name}` : 'Con acompañante'}</p>;
+  }
+  return (
+    <p className="mt-1 text-xs">
+      {req?.status === 'rejected' && <span className="text-bone-dim">Cupo extra no aprobado · </span>}
+      <button className="text-seed hover:underline" onClick={onRequest}>Solicitar cupo extra</button>
+    </p>
+  );
+}
+
+function CompanionRequest({ reservation, onDone }) {
+  const [identifier, setIdentifier] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const { companion_name } = await api(`/me/reservations/${reservation.id}/companion`, { method: 'POST', body: { identifier } });
+      onDone(companion_name);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <p className="text-sm text-bone-muted">
+        Sesión 1:1 del <span className="text-bone">{formatDate(reservation.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}</span> a las{' '}
+        <span className="text-bone">{formatTime(reservation.starts_at)}</span>. Puedes entrenar con una persona más.
+      </p>
+      <ul className="space-y-1 rounded-xl bg-ink-850 px-4 py-3 text-xs text-bone-muted">
+        <li>· Tu acompañante debe tener cuenta en Árbol y un plan 1:1 o FLEX vigente.</li>
+        <li>· Al aprobarse, se le descuenta una sesión de su plan; la tuya no cambia.</li>
+        <li>· El estudio revisa la solicitud y te avisamos por correo.</li>
+      </ul>
+      <Field label="Correo o cédula de tu acompañante">
+        <input className="input" required autoFocus value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+      </Field>
+      <ErrorNote>{error}</ErrorNote>
+      <button className="btn-primary w-full" disabled={busy}>
+        {busy ? <Spinner className="h-4 w-4 text-white" /> : 'Enviar solicitud'}
+      </button>
+    </form>
+  );
+}
+
 export default function ClientHome() {
   const { user, logout } = useAuth();
   const [memberships, setMemberships] = useState(null);
@@ -216,6 +278,7 @@ export default function ClientHome() {
   const [qrOpen, setQrOpen] = useState(false);
   const [pendingSlot, setPendingSlot] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [companionFor, setCompanionFor] = useState(null);
 
   useEffect(() => {
     api('/me/progress').then(setProgress).catch(() => {});
@@ -473,6 +536,17 @@ export default function ClientHome() {
                         {reservationLabel(r)}
                         {r.is_evaluation && r.evaluation_payment === 'pending' && ` · ${formatMoney(r.evaluation_amount)} por pagar`}
                       </p>
+                      <CompanionStatus
+                        reservation={r}
+                        onRequest={() => setCompanionFor(r)}
+                        onWithdraw={(requestId) =>
+                          window.confirm('¿Retirar la solicitud de cupo extra?') &&
+                          act(async () => {
+                            await api(`/me/companion-requests/${requestId}`, { method: 'DELETE' });
+                            return 'Retiraste la solicitud de cupo extra.';
+                          }, null)
+                        }
+                      />
                     </div>
                   </div>
                   <button
@@ -681,6 +755,19 @@ export default function ClientHome() {
               book(slot);
             }}
             onBack={() => setPendingSlot(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal open={Boolean(companionFor)} onClose={() => setCompanionFor(null)} title="Solicitar cupo extra">
+        {companionFor && (
+          <CompanionRequest
+            reservation={companionFor}
+            onDone={async (name) => {
+              setCompanionFor(null);
+              setNotice({ type: 'ok', text: `Enviamos tu solicitud para entrenar con ${name}. Te avisaremos por correo cuando la revisemos.` });
+              await load();
+            }}
           />
         )}
       </Modal>

@@ -202,6 +202,50 @@ export function notifyReservation(reservationId, event, { byAdmin = false } = {}
   })().catch((err) => console.error('[notify] No se pudo enviar el correo:', err.message));
 }
 
+// event: 'requested' goes to the studio; 'approved' | 'rejected' go to the client who asked.
+export function notifyCompanionRequest(requestId, event) {
+  if (!SMTP_HOST) return;
+  (async () => {
+    const { rows: [q] } = await query(
+      `SELECT s.starts_at, u.full_name, u.email, u.phone, c.full_name AS companion_name
+       FROM companion_requests cr JOIN reservations r ON r.id = cr.reservation_id
+       JOIN class_slots s ON s.id = r.slot_id JOIN users u ON u.id = r.user_id JOIN users c ON c.id = cr.companion_id
+       WHERE cr.id = $1`,
+      [requestId],
+    );
+    if (!q) return;
+    const day = capitalize(fmt(q.starts_at, { weekday: 'long', day: 'numeric', month: 'long' }));
+    const time = fmt(q.starts_at, { hour: 'numeric', minute: '2-digit' });
+    const at = `${day}, ${time}`;
+    const details = [['Sesión', 'Sesión 1:1'], ['Fecha', day], ['Hora', time], ['Acompañante', q.companion_name]];
+
+    if (event === 'requested') {
+      await send(studioEmails, `Solicitud de cupo extra: ${q.full_name} · ${at}`, {
+        preheader: `${q.full_name} quiere agregar a ${q.companion_name} a su sesión 1:1.`,
+        eyebrow: 'Solicitud de cupo extra',
+        title: q.full_name,
+        intro: `Pidió agregar a ${q.companion_name} a su sesión 1:1. Apruébala o recházala desde la agenda.`,
+        details: [['Contacto', [q.email, q.phone].filter(Boolean).join(' · ')], ...details],
+        note: 'Al aprobarla se le descuenta una sesión del plan 1:1 o FLEX al acompañante.',
+        cta: appUrl ? { label: 'Revisar solicitud', href: `${appUrl}/admin/agenda` } : null,
+      });
+      return;
+    }
+    const approved = event === 'approved';
+    await send(q.email, `${approved ? 'Cupo extra aprobado' : 'Cupo extra no aprobado'} · ${at}`, {
+      preheader: approved ? `${q.companion_name} entrena contigo el ${at}.` : 'Tu solicitud de cupo extra no fue aprobada.',
+      eyebrow: approved ? 'Cupo extra aprobado' : 'Cupo extra',
+      title: `Hola, ${q.full_name.split(' ')[0]}`,
+      intro: approved
+        ? `${q.companion_name} quedó agregado a tu sesión 1:1. ¡Los esperamos!`
+        : `Esta vez no pudimos agregar a ${q.companion_name} a tu sesión 1:1. Tu reserva sigue igual.`,
+      details,
+      note: approved ? null : 'Escríbenos por WhatsApp si tienes dudas.',
+      cta: appUrl ? { label: 'Ver mis reservas', href: `${appUrl}/app` } : null,
+    });
+  })().catch((err) => console.error('[notify] No se pudo enviar el correo:', err.message));
+}
+
 // Days before end_date to warn about; session plans are also warned when 1 or 0 sessions remain.
 const EXPIRY_NOTICE_DAYS = 5;
 const ANNUAL_EXPIRY_NOTICE_DAYS = 15;

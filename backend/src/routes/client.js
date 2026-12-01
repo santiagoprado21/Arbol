@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query, tx, TODAY, TZ } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { HttpError, requireAuth } from '../auth.js';
 import {
   BOOKING_CUTOFF_MINUTES,
   LATE_CANCEL_HOURS,
@@ -21,7 +21,8 @@ import {
   memberStatus,
   membershipFreezes,
 } from '../membership.js';
-import { notifyReservation } from '../notify.js';
+import { notifyCompanionRequest, notifyReservation } from '../notify.js';
+import { requestCompanion } from '../companion.js';
 import { loadProgress } from '../progress.js';
 
 const router = Router();
@@ -121,7 +122,12 @@ router.post('/me/memberships/:id/freezes', async (req, res) => {
 router.get('/me/reservations', async (req, res) => {
   const { rows } = await query(
     `SELECT r.id, r.status, r.created_at, s.starts_at, s.ends_at, s.class_type,
-            e.id IS NOT NULL AS is_evaluation, e.amount AS evaluation_amount, e.payment_status AS evaluation_payment
+            e.id IS NOT NULL AS is_evaluation, e.amount AS evaluation_amount, e.payment_status AS evaluation_payment,
+            (SELECT count(*)::int FROM reservations o WHERE o.slot_id = r.slot_id AND o.status IN ${OCCUPYING}) AS occupants,
+            (SELECT json_build_object('id', cr.id, 'status', cr.status, 'companion_name', c.full_name)
+             FROM companion_requests cr JOIN users c ON c.id = cr.companion_id
+             WHERE cr.reservation_id = r.id AND cr.status <> 'cancelled'
+             ORDER BY cr.created_at DESC LIMIT 1) AS companion_request
      FROM reservations r JOIN class_slots s ON s.id = r.slot_id
      LEFT JOIN evaluations e ON e.reservation_id = r.id
      WHERE r.user_id = $1 AND s.starts_at >= now() - interval '30 days'
@@ -129,6 +135,24 @@ router.get('/me/reservations', async (req, res) => {
     [req.user.id],
   );
   res.json({ reservations: rows });
+});
+
+router.post('/me/reservations/:id/companion', async (req, res) => {
+  const result = await tx((db) => requestCompanion(db, req.user.id, Number(req.params.id), req.body?.identifier));
+  notifyCompanionRequest(result.request.id, 'requested');
+  res.status(201).json(result);
+});
+
+router.delete('/me/companion-requests/:id', async (req, res) => {
+  const { rows: [row] } = await query(
+    `UPDATE companion_requests cr SET status = 'cancelled', resolved_at = now()
+     FROM reservations r
+     WHERE cr.id = $1 AND r.id = cr.reservation_id AND r.user_id = $2 AND cr.status = 'pending'
+     RETURNING cr.id`,
+    [Number(req.params.id), req.user.id],
+  );
+  if (!row) throw new HttpError(404, 'Solicitud no encontrada');
+  res.json({ ok: true });
 });
 
 router.get('/me/progress', async (req, res) => {
