@@ -3,8 +3,11 @@ import { HttpError } from './auth.js';
 import { EVALUATION_PRICE, memberStatus } from './membership.js';
 
 export const LATE_CANCEL_HOURS = 12;
-// Clients can book until this many minutes before the class starts; the admin is not limited.
+// The first booking of a class must come at least this many minutes ahead; once someone booked, the class is on and
+// others can join until it starts. The admin is not limited.
 export const BOOKING_CUTOFF_MINUTES = 90;
+export const FIRST_BOOKING_CUTOFF_MESSAGE =
+  'La primera reserva de una clase debe hacerse con al menos 1 hora y 30 minutos de anticipación';
 export const SLOT_GENERATION_DAYS = 21;
 export const FLEX_MAX_CAPACITY = 6;
 // Only the admin can add a companion to an occupied 1:1; the companion pays with a session from any of their plans.
@@ -58,9 +61,6 @@ async function lockBookableSlot(db, userId, slotId, { asAdmin }) {
   const status = await memberStatus(db, userId);
   const startsAt = new Date(slot.starts_at);
   if (startsAt <= new Date()) throw new HttpError(400, 'Este horario ya pasó');
-  if (!asAdmin && startsAt - Date.now() < BOOKING_CUTOFF_MINUTES * 6e4) {
-    throw new HttpError(400, 'Las reservas cierran 1 hora y 30 minutos antes de la clase');
-  }
   if (!asAdmin && startsAt - Date.now() > status.booking_horizon_days * 864e5) {
     throw new HttpError(400, `Solo puedes reservar con ${status.booking_horizon_days} días de anticipación`);
   }
@@ -69,6 +69,9 @@ async function lockBookableSlot(db, userId, slotId, { asAdmin }) {
     `SELECT count(*)::int AS taken FROM reservations WHERE slot_id = $1 AND status IN ${OCCUPYING}`,
     [slotId],
   );
+  if (!asAdmin && taken === 0 && startsAt - Date.now() < BOOKING_CUTOFF_MINUTES * 6e4) {
+    throw new HttpError(400, FIRST_BOOKING_CUTOFF_MESSAGE);
+  }
   const { rows: [existing] } = await db.query(
     `SELECT id FROM reservations WHERE slot_id = $1 AND user_id = $2 AND status <> 'cancelled'`,
     [slotId, userId],

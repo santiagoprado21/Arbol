@@ -572,7 +572,8 @@ export default function ClientHome() {
               <CalendarDays className="h-5 w-5 text-seed" /> Reservar clase
             </h2>
             <p className="mt-1 text-sm text-bone-muted">
-              FLEX · máximo 6 atletas por clase · reserva hasta 1 h 30 min antes
+              FLEX · máximo 6 atletas por clase · la primera reserva de cada clase cierra 1 h 30 min antes; si ya hay
+              alguien, puedes unirte hasta que empiece
               {hasPersonalPlan && ' · horarios 1:1 libres para tu plan personalizado, o pide cupo en uno ya reservado'}
               {status.founder && ` · como Founder reservas con ${horizon} días de anticipación`}
             </p>
@@ -606,7 +607,7 @@ export default function ClientHome() {
             {daySlots.map((slot) => {
               const minutesLeft = (new Date(slot.starts_at) - Date.now()) / 6e4;
               const past = minutesLeft <= 0;
-              const closed = minutesLeft < BOOKING_CUTOFF_MINUTES;
+              const closed = past || (slot.taken === 0 && minutesLeft < BOOKING_CUTOFF_MINUTES);
               const full = slot.taken >= slot.capacity;
               const mine = Boolean(slot.my_reservation_id);
               const spots = Math.max(0, slot.capacity - slot.taken);

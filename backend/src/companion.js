@@ -1,6 +1,6 @@
 import { TZ } from './db.js';
 import { HttpError } from './auth.js';
-import { BOOKING_CUTOFF_MINUTES, OCCUPYING, createReservation } from './booking.js';
+import { OCCUPYING, createReservation } from './booking.js';
 import { memberStatus } from './membership.js';
 
 async function hasPendingPair(db, reservationId, companionId) {
@@ -63,7 +63,6 @@ export async function requestToJoin(db, userId, slotId) {
   const status = await memberStatus(db, userId);
   const msLeft = new Date(slot.starts_at) - Date.now();
   if (msLeft <= 0) throw new HttpError(400, 'Este horario ya pasó');
-  if (msLeft < BOOKING_CUTOFF_MINUTES * 6e4) throw new HttpError(400, 'Las reservas cierran 1 hora y 30 minutos antes de la clase');
   if (msLeft > status.booking_horizon_days * 864e5) {
     throw new HttpError(400, `Solo puedes reservar con ${status.booking_horizon_days} días de anticipación`);
   }
