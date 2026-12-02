@@ -45,9 +45,10 @@ Admin local por defecto: `admin@arbol.co` / `arbol123`. Para empezar de cero, bo
 ### Backend en Render
 
 1. Sube el repo a GitHub.
-2. En Render: **New → Blueprint** y selecciona el repo. `render.yaml` crea la base `arbol-db` y el servicio `arbol-api`.
-3. Completa las variables: `CORS_ORIGINS` (URL de Vercel, ej. `https://arbol.vercel.app`), `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
-4. Las tablas, planes y franjas por defecto se crean solos al arrancar.
+2. Crea la base en [Neon](https://neon.tech) (región AWS us-east-1) y copia la connection string **directa** (sin "Connection pooling": la API fija la zona horaria por sesión).
+3. En Render: **New → Blueprint** y selecciona el repo. `render.yaml` crea el servicio `arbol-api`.
+4. Completa las variables: `DATABASE_URL` (la de Neon), `CORS_ORIGINS` (URL de Vercel, ej. `https://arbol.vercel.app`), `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+5. Las tablas, planes y franjas por defecto se crean solos al arrancar.
 
 ### Frontend en Vercel
 
