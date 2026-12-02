@@ -18,10 +18,11 @@ async function initPostgres(url) {
     ? process.env.DATABASE_SSL === 'true'
     : /\.render\.com|\.neon\.tech/.test(url);
   const pool = new pg.Pool({
-    connectionString: url,
+    // sslmode in the URL overrides `ssl`; pg already treats these modes as verify-full.
+    connectionString: url.replace(/([?&]sslmode=)(prefer|require|verify-ca)\b/, '$1verify-full'),
     ssl: useSsl ? { rejectUnauthorized: false } : false,
+    options: `-c TimeZone=${TZ}`,
   });
-  pool.on('connect', (client) => client.query(`SET TIME ZONE '${TZ}'`));
 
   impl = {
     query: (text, params) => pool.query(text, params),
